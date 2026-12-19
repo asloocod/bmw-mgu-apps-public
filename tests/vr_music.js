@@ -31,7 +31,68 @@ async function testAudio(){
     assert((await audio.play('local.flac')).playing);
     await audio.close();assert.strictEqual(calls.filter(c=>c==='disconnect').length,1);
 }
+async function testSearch(){
+    const index=require('../apps/vr_music/discovery');
+    const online=require('../apps/vr_music/online');
+    const data={metadata:{identifier:'demo',creator:'Guf'},files:[
+        {title:'Пример',name:'Test.flac',size:42000000,length:191},
+        {title:'Пример',name:'Test.mp3',size:4000000,length:192},
+        {title:'Похоже',name:'Other.mp3',private:true,size:4000000,length:192}
+    ]};
+    const rows=online.parse('demo',data);
+    assert.strictEqual(rows.length,2);
+    assert.strictEqual(online.parse('other',data).length,0);
+    data.metadata['access-restricted-item']='true';
+    assert.strictEqual(online.parse('demo',data).length,0);
+    const resolver={docs:async()=>[{key:'only',artist:'Guf'}],release:async()=>rows};
+    const prepared=[],seeks=[];
+    const media={problem:async()=>'',button:async()=>{},close:async()=>{},
+        play:async()=>({playing:true}),seek:async ms=>seeks.push(ms)};
+    let rejectFlac=true;
+    const io={library:[],dispose:()=>{},prepare:async t=>{
+        prepared.push(t.codec);
+        if(rejectFlac&&t.codec==='FLAC')throw Error('source');
+        return t.id;
+    },find:async(q,formats,alive)=>{
+        if(q==='offline')throw Error('source');
+        if(q==='Guf')await sleep(30);
+        return index.find(q,resolver,{formats,alive});
+    }};
+    const p=new Player(dir,async()=>media,'0.2.0',io);
+    const slow=p.search('A','Guf','any');
+    const hit=await p.search('A','Гуф','any');
+    assert.strictEqual(await slow,null);
+    assert.strictEqual(hit.tracks.length,1);
+    assert(!JSON.stringify(hit).includes('https:'));
+    const id=hit.tracks[0].id;
+    assert(!p.choose('B',hit.key,id));
+    assert(p.choose('A',hit.key,id));await p.serial;
+    assert.deepStrictEqual(prepared,['FLAC','MP3']);
+    assert.strictEqual(p.current().codec,'MP3');
+    const old=p.state();
+    const strict=await p.search('B','Гуф','FLAC');
+    assert(p.choose('B',strict.key,id));await p.serial;
+    assert.strictEqual(p.phase,'error');
+    assert.deepStrictEqual(prepared,['FLAC','MP3','FLAC']);
+    rejectFlac=false;
+    assert(p.choose('B',strict.key,id));await p.serial;
+    assert(!p.action('pause',id,null,old.rev,null,old.playId));
+    p.position=12000;
+    assert(p.action('quality',null,'MP3'));
+    const changing=p.state();
+    assert(p.action('pause',changing.id,null,changing.rev,null,changing.playId));await p.serial;
+    assert.strictEqual(p.phase,'paused');
+    assert.strictEqual(p.current().codec,'MP3');
+    assert(p.action('quality',null,'FLAC'));await p.serial;
+    assert.strictEqual(p.phase,'paused');assert.deepStrictEqual(seeks,[12000,12000]);
+    assert(p.action('play',id,'queue'));await p.serial;
+    assert((await p.search('B','offline','any')).offline);
+    assert.strictEqual(p.current().codec,'FLAC');
+    await p.close();
+}
+
 async function run(){
+    await testSearch();
     assert.strictEqual(src.library.filter(t=>t.kind==='catalog').length,79);
     assert.strictEqual(new Set(src.library.map(t=>t.id)).size,src.library.length);
     assert(newer('0.10.1','0.9.9'));assert(!newer('0.2.1','0.2.1'));

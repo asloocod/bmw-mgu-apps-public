@@ -101,6 +101,7 @@ async function openPlayer(sig, src) {
 
     m.get = (f) => withTimeout(new Promise((res) => setImmediate(() => res(m.mp.getValue(f, 3000)))), 4000, f)
         .then((v) => oneLine(JSON.stringify(v), 160), (e) => 'error ' + oneLine(e && e.message, 60));
+    m.seek = ms => call(m.mp, 'setTime', { newTimeElapsed: Math.round(ms) }, 4000);
     m.button = (b) => call(m.mp, 'sendButtonEvent', { button: b, action: 'PRESS' }, 4000).then(() => call(m.mp, 'sendButtonEvent', { button: b, action: 'RELEASE' }, 4000));
     /** playFile, then the state until it plays (a PLAY press after 2 s); polls: how many 0.5 s looks */
     m.play = async (path, polls) => {

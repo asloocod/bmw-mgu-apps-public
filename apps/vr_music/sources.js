@@ -162,8 +162,13 @@ async function prepare(t,job,progress,incoming){
                 }
                 if(head.length<42){
                     head=Buffer.concat([head,chunk.slice(0,42-head.length)]);
-                    if(head.length===42 && !mp3 && (head.toString('ascii',0,4)!=='fLaC'||head.readUIntBE(5,3)!==34))
-                        return finish(Error('format'));
+                    if(head.length===42){
+                        if(!mp3){
+                            if(head.toString('ascii',0,4)!=='fLaC'||head.readUIntBE(5,3)!==34)return finish(Error('format'));
+                            t.hz=head.readUIntBE(18,3)>>>4;t.bits=((head.readUInt16BE(20)>>>4)&31)+1;
+                            if(!t.hz||t.bits<4)return finish(Error('format'));
+                        }else if(head.toString('ascii',0,3)!=='ID3'&&!(head[0]===255&&(head[1]&224)===224))return finish(Error('format'));
+                    }
                 }
                 let at=0;
                 while(at<chunk.length){

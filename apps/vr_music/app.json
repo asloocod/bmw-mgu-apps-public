@@ -1,9 +1,9 @@
 {
   "id": "vr_music",
   "title": "Zhenechek music",
-  "description": "Музыка в iDrive 7. Моя волна, каталог FLAC, радио, USB и пульт на телефоне по QR-коду. Предварительная версия.",
+  "description": "Музыка в iDrive 7. Поиск FLAC и MP3, волна, радио, USB и пульт на телефоне по QR-коду. Предварительная версия.",
   "vendor": "custom",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "loggingId": "VRMU",
   "iconGlyph": "ZM",
   "internet": true,
@@ -17,7 +17,7 @@
       "_instances": "OapGenericMedia",
       "playerState": "r",
       "currentItemTime": "r",
-      "_methods": ["playFile", "sendButtonEvent"]
+      "_methods": ["playFile", "sendButtonEvent", "setTime"]
     }
   },
   "screens": [
@@ -28,6 +28,8 @@
     {
       "name": "MUSIC", "kind": "menu", "title": "Музыка",
       "items": [
+        ["button","SEARCH","Поиск музыки"],
+        ["button","QUALITY","Качество"],
         ["button","MIX","Моя волна"],
         ["button","BY_SONG","Волна по треку"],
         ["button","FAV","В избранное"],
@@ -45,6 +47,16 @@
         ["button","STOP","Остановить и освободить звук"],
         ["button","VERS","Проверить обновление"],
         ["text","VERSION",""]
+      ]
+    },
+    {
+      "name":"SEARCHPAGE","kind":"menu","title":"Поиск музыки",
+      "items":[
+        ["text","QUERY",""],["button","FIND","Найти"],
+        ["button","K0",""],["button","K1",""],["button","K2",""],
+        ["button","K3",""],["button","K4",""],["button","K5",""],
+        ["button","SPACE","Пробел"],["button","ERASE","Удалить букву"],
+        ["button","LANG","Язык"],["button","FORMAT","Качество"],["button","RESETQ","Очистить"]
       ]
     },
     {

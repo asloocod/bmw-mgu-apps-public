@@ -24,7 +24,63 @@ async function start(ctx){
         }catch(e){notice='Wi-Fi недоступен';}
         finally{connecting=false;}
     }
+    let text='',language=0,subset='',format='any',ticket=0,batch='';
+    const letters=['АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','ABCDEFGHIJKLMNOPQRSTUVWXYZ','0123456789'];
+    const formats=['any','FLAC','MP3'];
+    function keys(){
+        return subset?subset.split(''):letters[language].match(/.{1,6}/g);
+    }
+    function keyboard(){
+        ticket++;
+        ui.text('QUERY',text||'Исполнитель, трек или альбом');
+        ui.text('FIND','Найти');
+        ui.text('LANG',['АБВ','ABC','123'][language]+'   ·   Сменить язык');
+        ui.text('FORMAT','Качество   ·   '+(format==='any'?'Авто':format));
+        const group=keys();
+        for(let i=0;i<6;i++){
+            ui.text('K'+i,(group[i]||'').split('').join('   '));
+            ui.visible('K'+i,!!group[i]);
+        }
+        ui.text('ERASE',subset?'К буквам':'Удалить букву');
+    }
+    on('SEARCH',()=>{subset='';keyboard();ui.open('SEARCHPAGE');});
+    on('LANG',()=>{language=(language+1)%letters.length;subset='';keyboard();});
+    on('SPACE',()=>{if(text&&text.length<100&&!text.endsWith(' '))text+=' ';subset='';keyboard();});
+    on('ERASE',()=>{if(!subset)text=text.slice(0,-1);subset='';keyboard();});
+    on('RESETQ',()=>{text=subset='';keyboard();});
+    on('FORMAT',()=>{format=formats[(formats.indexOf(format)+1)%formats.length];keyboard();});
+    for(let i=0;i<6;i++)on('K'+i,()=>{
+        const ch=keys()[i];
+        if(!ch)return;
+        if(subset){if(text.length<100)text+=ch;subset='';}
+        else subset=ch;
+        keyboard();
+    });
+    on('FIND',async()=>{
+        if(text.trim().length<2){ui.text('FIND','Введите хотя бы две буквы');return;}
+        const seq=++ticket;
+        ui.text('FIND','Ищу…');
+        try{
+            const result=await p.search('car',text.trim(),format);
+            if(closed||seq!==ticket||!result)return;
+            if(!result.tracks.length){ui.text('FIND',result.offline?'Нет связи. Повторить':'Нет записей. Измените запрос');return;}
+            mode='search';caption=text;list=result.tracks;batch=result.key;offset=0;
+            ui.text('FIND','Найти');redraw();await ui.open('LIST');
+        }catch(e){if(seq===ticket)ui.text('FIND','Поиск недоступен. Повторить');}
+    });
+    function quality(){
+        const t=p.current(),other=t&&p.state(false).formats.find(c=>c!==t.codec);
+        ui.visible('QUALITY',!!other);
+        if(other)ui.text('QUALITY','Качество   ·   '+t.codec+' → '+other);
+        return other;
+    }
+    on('QUALITY',()=>{
+        const other=quality();
+        if(other&&p.action('quality',null,other))ui.open('MAIN');
+        else ui.text('VERSION','Подождите, пока откроется запись');
+    });
     function menu(){
+        quality();
         const t=p.current();
         ui.text('FAV',t&&p.prefs.likes.indexOf(t.id)>=0?'Убрать из избранного':'В избранное');
         ui.text('VERSION',notice||p.checkText||(p.prefs.update?'Обновить в Store · '+p.prefs.update:'Версия '+p.version));
@@ -67,7 +123,7 @@ async function start(ctx){
     on('BACK',menu);
     for(let i=0;i<8;i++)on('S'+i,()=>{
         const t=list[i+offset];if(!t)return;
-        if(p.action('play',t.id,mode))ui.open('MAIN');else ui.text('CAPTION','Список изменился. Откройте его заново.');
+        if(mode==='search'?p.choose('car',batch,t.id):p.action('play',t.id,mode))ui.open('MAIN');else ui.text('CAPTION','Список изменился. Откройте его заново.');
     });
     on('VERS',async()=>{
         ui.text('VERSION','Проверяю…');await p.check(true);ui.text('VERSION',p.checkText||'Проверка в фоне');
@@ -82,6 +138,7 @@ async function start(ctx){
     });
     on('DONE',()=>{remote.code='';ui.open('MAIN');});
     ui.onVisible((name,visible)=>{
+        if(name==='SEARCHPAGE'&&!visible)ticket++;
         if(name==='PHONE'&&!visible)remote.code='';
         if(name==='PHONE')lastQR='';
         if(name==='MAIN')last='';

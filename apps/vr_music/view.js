@@ -41,7 +41,7 @@ function cover(c,t){
 function player(c,p,count){
     const t=p.current(),s=p.state(),live=t&&t.kind==='radio',playing=s.phase==='playing',loading=s.phase==='loading';
     c.clear(bg);cover(c,t);
-    const badge=!t?'iDrive 7':t.codec+(t.bits?'   '+t.bits+' / '+t.hz/1000:'');
+    const badge=!t?'iDrive 7':loading?'Загрузка':s.phase==='error'?'Ошибка':t.codec+(t.bits?'   '+t.bits+' / '+t.hz/1000:'');
     c.roundRect(546,52,235,54,25,'#402b28');
     type(c,badge,664,89,27,peach,216,true,'center');
     type(c,t?s.label:'Zhenechek music',811,90,32,muted,440);

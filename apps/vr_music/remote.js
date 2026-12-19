@@ -73,7 +73,7 @@ class Remote {
             p.upload(req,title,allowed).then(()=>send(200,p.state(true)),e=>send(409,{error:e.message==='changed'?'Выбор изменился. Отправьте заново.':'Проверьте файл FLAC и свободное место'}));
             return;
         }
-        if(!['/pair','/state','/action'].includes(req.url)||+h['content-length']>2048)return send(400);
+        if(!['/pair','/state','/action','/search'].includes(req.url)||+h['content-length']>2048)return send(400);
         let raw='';
         req.setEncoding('utf8');
         req.on('error',()=>send(400));
@@ -89,7 +89,15 @@ class Remote {
                     return send(200,{key});
                 }
                 if(!allowed())return send(401);
+                if(req.url==='/search'){
+                    const result=await p.search(token,body.q,body.format);
+                    if(!allowed())return send(401);
+                    return result?send(200,result):send(409);
+                }
                 if(req.url==='/action'){
+                    if(body.op==='choose'){
+                        if(!p.choose(token,body.key,body.id))return send(409,{error:'Обновите поиск'});
+                    }else
                     if(body.op==='scan')await p.scan();
                     else {
                         let taste;
@@ -99,7 +107,7 @@ class Remote {
                                 if(typeof id==='string'&&/^[a-z0-9_-]+$/i.test(id))taste.skips[id]=3;
                             }
                         }
-                        if(!p.action(body.op,body.id,body.mode,+body.rev,taste))return send(409,{error:'Очередь изменилась'});
+                        if(!p.action(body.op,body.id,body.mode,+body.rev,taste,body.playId))return send(409,{error:'Очередь изменилась'});
                     }
                 }
                 if(allowed())send(200,p.state(body.lib!==p.libraryRev));else send(401);

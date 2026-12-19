@@ -10,7 +10,7 @@ button,input,label{color:inherit;border:0;background:transparent;font:inherit;cu
 button,label{min-height:44px;border-radius:22px;font-weight:600}header,nav,.bar,.controls,.row,.tabs{display:flex;align-items:center;gap:9px}header{justify-content:space-between;margin:5px 0 20px;font-weight:800;font-size:21px;letter-spacing:-.8px}
 header b{color:#ffa579}small,#status{color:#b8b9c1;font-size:13px;font-weight:500;letter-spacing:0}#status{color:#ffb18a}
 #player{border-radius:24px;padding:21px 19px;background:radial-gradient(ellipse at 95% 0,#ae4531,transparent 67%),linear-gradient(135deg,#331f46,#271728)}
-#player span{color:#ffbd97;text-transform:uppercase;font-weight:750;letter-spacing:1px;font-size:12px}
+#label{padding:0;min-height:32px;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffbd97;text-transform:uppercase;font-weight:750;letter-spacing:1px;font-size:12px}
 h1{font-size:28px;letter-spacing:-1px;margin:18px 0 5px}h1,#artist,.row strong,.row small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 #artist{color:#f2dad5;max-width:100%;padding:0;min-height:26px;text-align:left;font-size:16px;font-weight:400}
 .controls{justify-content:space-between;margin:9px 0 0}.controls button{width:48px;height:48px;display:grid;place-items:center}.controls button svg{width:24px;height:24px;fill:currentColor}
@@ -24,9 +24,14 @@ nav,.tabs{overflow-x:auto;scrollbar-width:none;padding:14px 0 10px}nav button,.t
 .row:nth-child(3n+2) i{background:linear-gradient(135deg,#3c666b,#123037)}.row:nth-child(3n) i{background:linear-gradient(135deg,#835297,#2b2239)}.row.current strong,#like.liked,#notice{color:#ffae83}
 #notice{font-size:14px;line-height:1.5;margin:12px 0 0}#notice:empty{display:none}
 #tabs{padding-top:10px}#heading{font-size:21px;margin:10px 0 6px}#footer{margin-top:20px;line-height:1.6}
+.search{display:flex;gap:8px}#q{min-width:0;flex:1}select{font:600 14px system-ui;border:none;border-radius:16px;background:#27282d;color:#ffb287;padding:0 10px}
+.row{height:66px;overflow:hidden}.row i,.row em{flex:none}.row em{letter-spacing:.25px}.row strong{font-weight:550}
+#heading{font-size:18px;min-height:26px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#label:not(:disabled){background:#ffffff14;border-radius:10px;padding:0 10px}
+#label:disabled{opacity:1}h1{margin-top:10px}
 </style></head><body>
 <header><div><b>∿</b> Zhenechek music</div><span id="status">Связь с BMW…</span></header>
-<div id="player"><span id="label">Моя волна</span><h1 id="title">Что включить?</h1>
+<div id="player"><button id="label" aria-label="Изменить качество">Моя волна</button><h1 id="title">Что включить?</h1>
 <button id="artist">Выберите музыку ниже</button>
 <div class="bar"><div id="pos">0:00</div><progress value="0" max="1"></progress><div id="total">0:00</div></div>
 <div class="controls">
@@ -35,7 +40,8 @@ nav,.tabs{overflow-x:auto;scrollbar-width:none;padding:14px 0 10px}nav button,.t
 <button id="seed" aria-label="Волна по треку"></button></div></div>
 <div id="notice" role="status"></div>
 <nav><button id="mix">Моя волна</button><button id="line">Очередь</button><label>С телефона<input type="file" accept=".flac,audio/flac" id="file" hidden></label></nav>
-<input type="search" id="q" placeholder="Трек, исполнитель или альбом" autocomplete="off">
+<div class="search"><input type="search" maxlength="110" id="q" placeholder="Трек, артист, альбом" autocomplete="off">
+<select id="format" aria-label="Качество поиска"><option value="any">Авто</option><option>FLAC</option><option>MP3</option></select></div>
 <div id="tabs" class="tabs"></div><h2 id="heading">Каталог</h2><main></main>
 <small id="footer">Для файлов с телефона доступны FLAC до 48 МБ. Используйте пульт на стоянке или передайте пассажиру.</small>
 <script>
@@ -52,9 +58,16 @@ let state={},tracks=[],mode='catalog',filter='',seen='',busy=false,opSeq=0,token
 const taste=JSON.parse(localStorage.getItem('taste')||'{"liked":[],"skipped":[]}')
 const groups={catalog:'Каталог',radio:'Радио',likes:'Избранное',usb:'USB',drive:'В дорогу',energy:'Бодро',night:'Вечер',focus:'Для фона'}
 const selected=id=>tracks.find(t=>t.id===id)
+function markCurrent(row){
+ const active=row.dataset.id===state.id||el('#format').value==='any'&&batch&&(state.variants||[]).includes(row.dataset.id)
+ row.classList.toggle('current',!!active)
+ row.querySelector('i').textContent=active?'∿':row.querySelector('strong').textContent.slice(0,1)
+ const title=active&&selected(state.id)
+ row.querySelector('em').textContent=title?title.codec+(title.bits?' '+title.bits+'/'+(title.hz/1000):''):row.dataset.codec
+}
 const time=n=>Math.floor(n/60000)+':'+String(Math.floor(n/1000)%60).padStart(2,'0')
 function browse(k,ref){
- mode=k;filter=ref||'';el('#q').value='';seen='';list()
+ cancelSearch();mode=k;el('#format').hidden=k==='radio';el('#q').placeholder=k==='radio'?'Искать станцию':'Трек, артист, альбом';filter=ref||'';el('#q').value='';seen='';list()
  if(k==='usb')request('scan')
 }
 Object.keys(groups).forEach(k=>{
@@ -62,31 +75,70 @@ Object.keys(groups).forEach(k=>{
 })
 function list(){
  const q=el('#q').value.trim().toLowerCase()
- const mark=[state.rev,state.lib,mode,filter,q].join('|')
- if(mark===seen)return
+ if(q.length>=2&&mode!=='radio'&&!batch)return
+ const mark=[batch?batch.key:state.lib,mode,filter,q,mode==='likes'?state.likes:mode==='queue'?state.queue:''].join('|')
+ if(mark===seen){
+  document.querySelectorAll('main .row').forEach(markCurrent)
+  return
+ }
  seen=mark
  let rows=mode==='queue'?(state.queue||[]).map(selected).filter(Boolean):tracks.filter(t=>
   mode==='likes'?(state.likes||[]).includes(t.id):mode==='artist'?t.artist===filter:t.kind===mode||t.mood===mode)
- put('heading',groups[mode]||filter||'Очередь')
- for(const k in groups)el('#tab-'+k).classList.toggle('active',mode===k)
+ if(batch)rows=batch.tracks
+ put('heading',batch?(batch.offline?'Без сети · на устройстве':'Поиск · '+rows.length):groups[mode]||filter||'Очередь')
+ for(const k in groups)el('#tab-'+k).classList.toggle('active',!batch&&mode===k)
  const root=el('main');root.textContent=''
- rows.filter(t=>[t.title,t.artist,t.album].join(' ').toLowerCase().includes(q)).forEach(t=>{
+ rows.filter(t=>batch||[t.title,t.artist,t.album].join(' ').toLowerCase().includes(q)).forEach(t=>{
   const b=document.createElement('button');b.className='row'+(t.id===state.id?' current':'')
   b.innerHTML='<i></i><span><strong></strong><small></small></span><em></em>'
   b.querySelector('i').textContent=t.id===state.id?'∿':t.title.slice(0,1)
   b.querySelector('strong').textContent=t.title;b.querySelector('small').textContent=[t.artist,t.album].filter(Boolean).join(' · ')
-  b.querySelector('em').textContent=t.codec+(t.bits?' '+t.bits+'/'+(t.hz/1000):'')
-  b.onclick=()=>request('play',t.id);root.appendChild(b)
+  b.dataset.codec=t.codec+(t.bits?' '+t.bits+'/'+(t.hz/1000):'')
+  b.dataset.id=t.id;markCurrent(b);b.onclick=()=>request(batch?'choose':'play',t.id);root.appendChild(b)
  })
- if(!root.children.length)root.textContent=mode==='usb'?'Подключите USB и нажмите USB снова':'Здесь пока нет треков'
+ if(!root.children.length)root.textContent=batch?'Нет доступных записей. Проверьте формат и запрос.':mode==='usb'?'Подключите USB и нажмите USB снова':'Здесь пока нет треков'
 }
-el('#q').oninput=list
+let batch=null,searchSeq=0,searchTimer,abort
+const query=()=>el('#q').value.trim()
+function cancelSearch(){
+ clearTimeout(searchTimer);searchSeq++;batch=null
+ if(abort)abort.abort()
+}
+function search(){
+ cancelSearch()
+ const seq=searchSeq,q=query(),format=el('#format').value
+ if(q.length<2||mode==='radio'){list();return}
+ put('heading','Ищу…')
+ el('main').textContent=''
+ searchTimer=setTimeout(async()=>{
+  const ctrl=abort=new AbortController()
+  const timeout=setTimeout(()=>ctrl.abort(),26000)
+  try{
+   const r=await fetch('/search',{method:'POST',headers:{'X-Music':'1','X-Player':token},body:JSON.stringify({q,format}),signal:ctrl.signal})
+   const result=await r.json()
+   if(seq!==searchSeq)return
+   if(!r.ok)throw Error()
+   batch=result;seen='';list()
+  }catch(e){
+   if(seq===searchSeq)put('heading','Не удалось найти. Повторите поиск')
+  }finally{clearTimeout(timeout)}
+ },390)
+}
+el('#q').oninput=search
+el('#format').onchange=search
+el('#label').onclick=()=>{
+ const t=selected(state.id),other=t&&(state.formats||[]).find(v=>v!==t.codec)
+ if(other)request('quality',t.id,null,other)
+}
+
 function show(s){
  if(s.tracks)tracks=s.tracks
  state=s;const t=selected(s.id)
  put('status','● BMW · iDrive')
  put('title',t?t.title:'Что включить?');put('artist',t?t.artist:'Выберите музыку ниже')
- put('label',s.label+(s.phase==='loading'?' · '+s.progress+'%':t?' · '+t.codec:''))
+ const other=t&&(s.formats||[]).find(c=>c!==t.codec)
+ el('#label').disabled=!other||!['playing','paused'].includes(s.phase)
+ put('label',s.label+(s.phase==='loading'?' · '+s.progress+'%':t?' · '+t.codec+(t.bits?' '+t.bits+'/'+(t.hz/1000):'')+(other?' → '+other:''):''))
  put('pos',time(s.position));put('total',t&&t.kind==='radio'?'Эфир':time(s.total))
  el('progress').value=s.total?Math.min(1,s.position/s.total):0
  el('#toggle').innerHTML=s.phase==='playing'||s.phase==='loading'?pause:play
@@ -95,19 +147,21 @@ function show(s){
  put('notice',s.error||(s.update?'Доступна версия '+s.update+' · Откройте Store в BMW':''))
  list()
 }
-async function request(op,id,file){
+async function request(op,id,file,codec){
  if(busy&&!op)return
  if(!token){put('status','Нет связи');put('notice','Откройте QR в BMW и отсканируйте его камерой телефона.');return}
  const seq=++opSeq;busy=true
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),file?160000:11000)
  try{
   const headers={'X-Music':'1','X-Player':token}
   if(file){headers['X-Name']=encodeURIComponent(file.name);put('notice','Передаю FLAC в BMW…')}
   let votes=op==='mix'?taste:{}
   const old=state
-  const r=await fetch(file?'/file':op?'/action':'/state',{method:'POST',headers,body:file||JSON.stringify(Object.assign({rev:state.rev,lib:state.lib,op,id,mode},votes))})
+  const r=await fetch(file?'/file':op?'/action':'/state',{method:'POST',headers,signal:ctrl.signal,body:file||JSON.stringify(Object.assign({rev:state.rev,playId:state.playId,lib:state.lib,op,id,mode:codec||mode,key:batch&&batch.key},votes))})
   if(seq!==opSeq)return
   if(r.status===401){token='';localStorage.removeItem('bmw');put('notice','Нужен новый QR с экрана BMW');put('status','Нет связи');return}
   const data=await r.json()
+  if(seq!==opSeq)return
   if(r.ok){
    if(op==='like'||op==='next'&&old.position<30000&&old.phase==='playing'){
     const track=old.id
@@ -121,11 +175,16 @@ async function request(op,id,file){
     localStorage.setItem('taste',JSON.stringify(taste))
    }
    show(data)
+   if(op&&data.phase==='loading')setTimeout(()=>request(),260)
   }else put('notice',data.error||'Проверьте подключение')
  }catch(e){put('status','Восстанавливаю связь…')}
- finally{if(seq===opSeq)busy=false}
+ finally{clearTimeout(timer);if(seq===opSeq)busy=false}
 }
-for(const op of ['toggle','prev','next','like','mix'])el('#'+op).onclick=()=>request(op,op==='like'?state.id:undefined)
+el('#toggle').onclick=()=>{
+ const op=state.phase==='playing'||state.phase==='loading'?'pause':state.phase==='paused'?'resume':'toggle'
+ return request(op,state.id)
+}
+for(const op of ['prev','next','like','mix'])el('#'+op).onclick=()=>request(op,op==='like'?state.id:undefined)
 el('#line').onclick=()=>browse('queue')
 el('#seed').onclick=()=>request('mix',state.id)
 el('#artist').onclick=()=>{const t=selected(state.id);if(t)browse('artist',t.artist)}
