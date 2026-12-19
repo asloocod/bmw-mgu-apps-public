@@ -1,0 +1,62 @@
+{
+  "id": "vr_music",
+  "title": "Zhenechek music",
+  "description": "Музыка в iDrive 7. Моя волна, каталог FLAC, радио, USB и пульт на телефоне по QR-коду. Предварительная версия.",
+  "vendor": "custom",
+  "version": "0.1.0",
+  "loggingId": "VRMU",
+  "iconGlyph": "ZM",
+  "internet": true,
+  "cyrillic": true,
+  "signals": {
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_instances": "1",
+      "_methods": ["connect", "disconnect", "getListMainSources", "getListMainSinks", "getListMainConnections"]
+    },
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
+      "_instances": "OapGenericMedia",
+      "playerState": "r",
+      "currentItemTime": "r",
+      "_methods": ["playFile", "sendButtonEvent"]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN", "kind": "canvas", "title": "Zhenechek music",
+      "buttons": [["LIB","Музыка"],["PREV","Назад"],["PLAY","Старт"],["NEXT","Далее"],["PAIR","QR"]]
+    },
+    {
+      "name": "MUSIC", "kind": "menu", "title": "Музыка",
+      "items": [
+        ["button","MIX","Моя волна"],
+        ["button","BY_SONG","Волна по треку"],
+        ["button","FAV","В избранное"],
+        ["button","FAV_LIST","Избранное"],
+        ["button","CAT","Каталог FLAC"],
+        ["button","AIR","Интернет-радио"],
+        ["button","DISK","USB · найти FLAC"],
+        ["button","DRIVE","В дорогу"],
+        ["button","ENERGY","Бодро"],
+        ["button","NIGHT","Вечер"],
+        ["button","FOCUS","Для фона"],
+        ["button","ARTIST","Ещё от исполнителя"],
+        ["button","ALBUM","Альбом"],
+        ["button","LINE","Очередь"],
+        ["button","STOP","Остановить и освободить звук"],
+        ["button","VERS","Проверить обновление"],
+        ["text","VERSION",""]
+      ]
+    },
+    {
+      "name":"LIST","kind":"menu","title":"Выбор музыки",
+      "items":[
+        ["text","CAPTION",""],["button","S0",""],["button","S1",""],["button","S2",""],["button","S3",""],["button","S4",""],["button","S5",""],["button","S6",""],["button","S7",""],
+        ["button","MORE","Дальше"],["button","EARLIER","Раньше"],["button","BACK","К музыке"]
+      ]
+    },
+    {
+      "name":"PHONE","kind":"canvas","title":"Телефоны",
+      "buttons":[["ADD","Новый QR"],["NET","Сеть"],["CLEAR","Забыть все"],["DONE","Готово"]]
+    }
+  ]
+}

@@ -20,7 +20,10 @@
           "{id}"
         ],
         "sdk": "oap-sdk",
-        "output": "dist/{id}@{version}.tgz"
+        "output": "dist/{id}@{version}.tgz",
+        "shared": [
+          "kit"
+        ]
       }
     },
     {
@@ -66,6 +69,26 @@
       "id": "vr-cast-autostart",
       "kind": "tool",
       "path": "tools/vr-cast-autostart"
+    },
+    {
+      "id": "vr_music",
+      "kind": "app",
+      "path": "apps/vr_music",
+      "icon": "icon.png",
+      "mguHmi": [
+        "ID7"
+      ],
+      "build": {
+        "python": "kit/tools/build.py",
+        "args": [
+          "{id}"
+        ],
+        "sdk": "oap-sdk",
+        "output": "dist/{id}@{version}.tgz",
+        "shared": [
+          "kit"
+        ]
+      }
     }
   ]
 }
