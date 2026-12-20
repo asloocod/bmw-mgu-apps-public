@@ -75,7 +75,11 @@ class Player {
         }
         const key=crypto.randomBytes(10).toString('hex');
         this.searches.set(key,{items,owner,fmt});
-        if(this.searches.size>24)this.searches.delete(this.searches.keys().next().value);
+        // A second remote typing into search must not evict the first remote's active result.
+        const own=[];
+        for(const entry of this.searches)if(entry[1].owner===owner)own.push(entry[0]);
+        if(own.length>2)this.searches.delete(own[0]);
+        if(this.searches.size>32)this.searches.delete(this.searches.keys().next().value);
         return {key,tracks:items.map(safe),offline};
     }
     choose(owner,key,id){
@@ -96,9 +100,10 @@ class Player {
         if(t.codec===codec)return true;
         const pick=version(t,codec);
         if(!pick)return false;
-        const queue=this.queue.slice();queue[this.index]=pick;
-        if(!this.tracks.some(r=>r.id===pick.id)){this.tracks.push(pick);this.libraryRev++;}
-        return this.play(queue,this.index,this.label,false,{position:this.position,paused:this.phase==='paused',force:true});
+        const queue=this.queue.slice();
+        // The song ID belongs to the queue, the URL and codec to the chosen rendition.
+        queue[this.index]=Object.assign({},pick,{id:t.id,sourceId:pick.sourceId||pick.id});
+        return this.play(queue,this.index,this.label,false,{position:this.position,paused:this.phase==='paused',previous:t});
     }
     current(){return this.queue[this.index];}
     state(full){
@@ -106,7 +111,7 @@ class Player {
         const result={playId:this.generation,rev:this.rev,lib:this.libraryRev,id:t?t.id:'',phase:this.phase,
             position:this.position,total:this.total,progress:this.percent||0,label:this.label,error:this.error,
             likes:this.prefs.likes,queue:this.queue.map(s=>s.id),version:this.version,update:this.prefs.update||''};
-        result.variants=t?copies(t).map(r=>r.id):[];
+        result.variants=t?copies(t).map(r=>r.sourceId||r.id):[];
         result.formats=t?Array.from(new Set(copies(t).map(s=>s.codec))):[];
         if(full)result.tracks=this.tracks.map(safe);
         return result;
@@ -191,7 +196,7 @@ class Player {
         if(op==='like' && t&&t.kind!=='phone'){
             const a=this.prefs.likes, i=a.indexOf(t.id);
             if(i>=0)a.splice(i,1);else a.unshift(t.id);
-            this.prefs.saved=this.tracks.filter(r=>r.kind==='online'&&a.includes(r.id)).slice(0,100);
+            this.prefs.saved=this.tracks.filter(r=>r.kind==='online'&&a.includes(r.id));
             this.save();this.rev++;return true;
         }
         if(op==='mix'){
@@ -260,40 +265,48 @@ class Player {
                 await this.media.button('PAUSE');
             }
             if(g!==this.generation)return;
-            let file,reason;
-            const alternatives=copies(t).filter(x=>!this.strict||x.codec===t.codec)
+            let reason,accepted=false;
+            const manual=resume&&resume.previous;
+            const alternatives=manual?[t,manual]:copies(t).filter(x=>!this.strict||x.codec===t.codec)
                 .sort((a,b)=>Number(a.codec!==t.codec)-Number(b.codec!==t.codec));
             for(const candidate of alternatives){
                 if(g!==this.generation)return;
-                if(resume&&resume.force&&candidate.codec!==t.codec)continue;
+                const disposable=['online','catalog','radio'].includes(candidate.kind);
+                let file;
                 try{
                     file=await this.io.prepare(candidate,job,p=>{if(g===this.generation)this.percent=p;});
-                    if(g!==this.generation){
-                        if(['online','catalog','radio'].includes(candidate.kind))this.io.dispose(file);
-                        return;
-                    }
-                    if(candidate.id!==t.id){
-                        t=Object.assign({},candidate,{copies:alternatives.filter(r=>r.id!==candidate.id)
-                            .map(r=>Object.assign({},r,{copies:undefined}))});this.queue[index]=t;
-                        if(!this.tracks.some(r=>r.id===t.id))this.tracks.push(t);
-                    }
-                    this.total=t.ms||0;
-                    const original=this.tracks.find(r=>r.id===t.id);
-                    if(original&&(original.bits!==candidate.bits||original.hz!==candidate.hz)){
-                        original.bits=candidate.bits;original.hz=candidate.hz;
-                    }
-                    if(t.kind==='online'||t.kind==='catalog')this.libraryRev++;
-                    break;
-                }catch(e){reason=e;}
+                    if(g!==this.generation){if(disposable)this.io.dispose(file);return;}
+                }catch(e){reason=e;continue;}
+                if(disposable)this.file=file;
+                if(!this.media)this.media=await this.open();
+                if(g!==this.generation)return;
+                let result;
+                try{result=await this.media.play(file);}
+                catch(e){
+                    if(!['audio','format'].includes(e.message))throw e;
+                    result={playing:false};
+                }
+                if(g!==this.generation)return;
+                if(!result.playing){
+                    reason=Error('audio');
+                    if(disposable){this.io.dispose(file);this.file=null;}
+                    continue;
+                }
+                const siblings=copies(t).filter(r=>(r.sourceId||r.id)!==(candidate.sourceId||candidate.id))
+                    .map(r=>Object.assign({},r,{copies:undefined}));
+                const active=Object.assign({},candidate,{id:t.id,sourceId:candidate.sourceId||candidate.id,copies:siblings});
+                if(manual&&candidate===manual)this.error='Новая версия недоступна. Продолжаю в '+active.codec;
+                this.queue[index]=t=active;
+                const slot=this.tracks.findIndex(r=>r.id===t.id);
+                if(slot!==-1&&t.kind==='online'){
+                    this.tracks[slot]=t;this.libraryRev++;
+                }else if(slot!==-1&&(this.tracks[slot].bits!==candidate.bits||this.tracks[slot].hz!==candidate.hz)){
+                    this.tracks[slot].bits=candidate.bits;this.tracks[slot].hz=candidate.hz;this.libraryRev++;
+                }
+                this.total=t.ms||0;accepted=true;break;
             }
             if(g!==this.generation)return;
-            if(!file)throw reason&&messages[reason.message]?reason:Error('source');
-            if(t.kind==='catalog'||t.kind==='radio'||t.kind==='online')this.file=file;
-            if(!this.media)this.media=await this.open();
-            if(g!==this.generation)return;
-            const result=await this.media.play(file);
-            if(g!==this.generation)return;
-            if(!result.playing)throw Error('audio');
+            if(!accepted)throw reason&&messages[reason.message]?reason:Error('source');
             if(resume&&resume.position>0&&this.media.seek){
                 await this.media.seek(resume.position).then(()=>{if(g===this.generation)this.position=resume.position;},()=>{
                     if(g===this.generation)this.error='Перемотка недоступна, играю с начала';

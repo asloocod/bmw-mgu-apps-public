@@ -58,7 +58,7 @@ async function testSearch(){
         if(q==='Guf')await sleep(30);
         return index.find(q,resolver,{formats,alive});
     }};
-    const p=new Player(dir,async()=>media,'0.2.0',io);
+    const p=new Player(dir,async()=>media,'0.2.1',io);
     const slow=p.search('A','Guf','any');
     const hit=await p.search('A','Гуф','any');
     assert.strictEqual(await slow,null);
@@ -77,17 +77,34 @@ async function testSearch(){
     rejectFlac=false;
     assert(p.choose('B',strict.key,id));await p.serial;
     assert(!p.action('pause',id,null,old.rev,null,old.playId));
+    assert(p.action('like',id));
     p.position=12000;
     assert(p.action('quality',null,'MP3'));
     const changing=p.state();
     assert(p.action('pause',changing.id,null,changing.rev,null,changing.playId));await p.serial;
     assert.strictEqual(p.phase,'paused');
     assert.strictEqual(p.current().codec,'MP3');
+    assert(p.prefs.likes.includes(p.current().id));
+    assert.strictEqual(p.list('artist').length,1);
+    rejectFlac=true;
     assert(p.action('quality',null,'FLAC'));await p.serial;
-    assert.strictEqual(p.phase,'paused');assert.deepStrictEqual(seeks,[12000,12000]);
+    assert.strictEqual(p.current().codec,'MP3');assert.strictEqual(p.phase,'paused');
+    rejectFlac=false;
+    assert(p.action('quality',null,'FLAC'));await p.serial;
+    assert.strictEqual(p.phase,'paused');assert.deepStrictEqual(seeks,[12000,12000,12000]);
+    assert(p.action('like',id));
     assert(p.action('play',id,'queue'));await p.serial;
     assert((await p.search('B','offline','any')).offline);
     assert.strictEqual(p.current().codec,'FLAC');
+    const waiting=await p.search('A','Гуф','any');
+    for(let i=0;i<25;i++)await p.search('B','Гуф','any');
+    const rejected=[];
+    media.play=async key=>{rejected.push(key);return {playing:key!==id};};
+    assert(p.choose('A',waiting.key,id));await p.serial;
+    assert.strictEqual(p.phase,'playing');
+    assert.strictEqual(p.current().codec,'MP3');
+    assert.strictEqual(rejected.length,2);
+    assert.strictEqual(p.current().id,id);
     await p.close();
 }
 

@@ -39,6 +39,10 @@ nav,.tabs{overflow-x:auto;scrollbar-width:none;padding:14px 0 10px}nav button,.t
 <button id="toggle" aria-label="Старт или пауза"></button><button id="next" aria-label="Далее"></button>
 <button id="seed" aria-label="Волна по треку"></button></div></div>
 <div id="notice" role="status"></div>
+<form id="linkForm" hidden>
+ <label for="pairUrl">Если открыли ярлык впервые, вставьте ссылку из нового QR на экране BMW.</label>
+ <div class="search"><input id="pairUrl" type="url" inputmode="url" autocomplete="off" placeholder="Ссылка из QR-кода" required><button>Подключить</button></div>
+</form>
 <nav><button id="mix">Моя волна</button><button id="line">Очередь</button><label>С телефона<input type="file" accept=".flac,audio/flac" id="file" hidden></label></nav>
 <div class="search"><input type="search" maxlength="110" id="q" placeholder="Трек, артист, альбом" autocomplete="off">
 <select id="format" aria-label="Качество поиска"><option value="any">Авто</option><option>FLAC</option><option>MP3</option></select></div>
@@ -101,7 +105,7 @@ function list(){
 let batch=null,searchSeq=0,searchTimer,abort
 const query=()=>el('#q').value.trim()
 function cancelSearch(){
- clearTimeout(searchTimer);searchSeq++;batch=null
+ clearTimeout(searchTimer);searchSeq++;batch=null;seen=''
  if(abort)abort.abort()
 }
 function search(){
@@ -149,7 +153,7 @@ function show(s){
 }
 async function request(op,id,file,codec){
  if(busy&&!op)return
- if(!token){put('status','Нет связи');put('notice','Откройте QR в BMW и отсканируйте его камерой телефона.');return}
+ if(!token){el('#linkForm').hidden=false;put('status','Нет связи');put('notice','Откройте QR в BMW и отсканируйте его камерой телефона.');return}
  const seq=++opSeq;busy=true
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),file?160000:11000)
  try{
@@ -159,7 +163,7 @@ async function request(op,id,file,codec){
   const old=state
   const r=await fetch(file?'/file':op?'/action':'/state',{method:'POST',headers,signal:ctrl.signal,body:file||JSON.stringify(Object.assign({rev:state.rev,playId:state.playId,lib:state.lib,op,id,mode:codec||mode,key:batch&&batch.key},votes))})
   if(seq!==opSeq)return
-  if(r.status===401){token='';localStorage.removeItem('bmw');put('notice','Нужен новый QR с экрана BMW');put('status','Нет связи');return}
+  if(r.status===401){token='';el('#linkForm').hidden=false;localStorage.removeItem('bmw');put('notice','Нужен новый QR с экрана BMW');put('status','Нет связи');return}
   const data=await r.json()
   if(seq!==opSeq)return
   if(r.ok){
@@ -193,6 +197,22 @@ el('#file').onchange=async e=>{
  if(f.size>48*1024*1024)put('notice','Выберите FLAC до 48 МБ')
  else await request('upload','',f)
  e.target.value=''
+}
+el('#linkForm').onsubmit=async e=>{
+ e.preventDefault()
+ const input=el('#pairUrl'),value=input.value.trim()
+ input.value=''
+ try{
+  const link=new URL(value)
+  const code=new URLSearchParams(link.hash.slice(1)).get('pair')
+  if(link.origin!==location.origin||!/^[a-f0-9]{48}$/.test(code||''))throw Error()
+  const r=await fetch('/pair',{method:'POST',headers:{'X-Music':'1'},body:JSON.stringify({code})})
+  if(!r.ok)throw Error()
+  token=(await r.json()).key
+  localStorage.setItem('bmw',token)
+  el('#linkForm').hidden=true
+  await request()
+ }catch(e){put('notice','Проверьте ссылку или откройте новый QR в BMW')}
 }
 async function boot(){
  const code=new URLSearchParams(location.hash.slice(1)).get('pair')

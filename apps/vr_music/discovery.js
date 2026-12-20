@@ -3,7 +3,7 @@
 const Discovery=(()=>{
     const clean=v=>String(v||'').replace(/\s*[\[(](?:www\.)?[\w.-]+\.(?:net|org|ru|com|me)[\])]/gi,'').trim();
     const norm=v=>clean(v).toLowerCase().replace(/ё/g,'е').normalize('NFD').replace(/и\u0306/g,'й')
-        .replace(/[\u0300-\u036f'’]/g,'').replace(/[^a-zа-я0-9]+/g,' ').trim();
+        .replace(/[\u0300-\u036f'’]/g,'').replace(/[^a-zа-я0-9\u0370-\uffff]+/g,' ').trim();
     const aliases={гуф:'guf',макан:'macan',эминем:'eminem',эминэм:'eminem',юселф:'yourself',юрселф:'yourself',
         юсэлф:'yourself',луз:'lose',дмх:'dmx',диэмэкс:'dmx',асфальт:'asphalt',баста:'basta',мираж:'mirazh',кипелов:'kipelov',бианка:'bianka',фейс:'face',
         смысловые:'smyslovye',галлюцинации:'gallyutsinatsii',
@@ -34,15 +34,18 @@ const Discovery=(()=>{
         const all=new Map(),variants=new Map();
         for(const t of rows){
             if(!fits(t,q))continue;
-            const key=same(t),old=all.get(key);
+            const base=same(t);
+            let key=base,version=1;
+            while(all.has(key)&&t.ms&&all.get(key).ms&&Math.abs(all.get(key).ms-t.ms)>Math.max(4500,t.ms*.025))key=base+'|'+(++version);
+            const old=all.get(key);
             if(!variants.has(key))variants.set(key,[]);
             if(!variants.get(key).some(v=>v.codec===t.codec&&v.ref===t.ref&&v.id===t.id))variants.get(key).push(t);
             if(!old||fidelity(t)>fidelity(old))all.set(key,t);
         }
-        return Array.from(all.values(),t=>Object.assign({},t,{
-            copies:variants.get(same(t)).filter(v=>v!==t&&Math.abs(v.ms-t.ms)<=Math.max(4500,t.ms*.025))
+        return Array.from(all.entries(),entry=>{const key=entry[0],t=entry[1];return Object.assign({},t,{
+            copies:variants.get(key).filter(v=>v!==t&&Math.abs(v.ms-t.ms)<=Math.max(4500,t.ms*.025))
                 .sort((a,b)=>Number(a.codec===t.codec)-Number(b.codec===t.codec)||Number(b.codec==='MP3')-Number(a.codec==='MP3')||fidelity(b)-fidelity(a)).slice(0,5)
-        })).sort((a,b)=>score(b,q)-score(a,q));
+        })}).sort((a,b)=>score(b,q)-score(a,q));
     }
     function queries(q){
         const words=terms(q),latin=words.map(alternate);
@@ -68,7 +71,7 @@ const Discovery=(()=>{
         const words=terms(q);
         if(!words.length)return [];
         const alive=opts.alive||(()=>true),seen=new Set(),out=[],extras=new Map();
-        const formats=opts.formats||'FLAC', limit=opts.limit||5;
+        const formats=opts.formats||'FLAC', limit=opts.limit||8;
         const permitted=c=>formats==='any'||formats.split(',').includes(c);
         let responses=0,successes=0;
         async function batch(text,count,author){
@@ -85,7 +88,7 @@ const Discovery=(()=>{
                     try{
                         const tracks=await io.release(d,formats);
                         successes++;
-                        const applicable=tracks.filter(t=>t.title&&t.artist&&t.ms>=30000&&fits(t,q)&&!/(?:podcast|подкаст|аудиокниг)/i.test(t.title+' '+t.album));
+                        const applicable=tracks.filter(t=>t.title&&t.artist&&t.ms>=(opts.album?5000:30000)&&fits(t,q)&&!/(?:podcast|подкаст|аудиокниг)/i.test(t.title+' '+t.album));
                         groups[i]=applicable.filter(t=>permitted(t.codec));
                         for(const t of applicable)if(!permitted(t.codec)){
                             const key=same(t);

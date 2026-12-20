@@ -3,7 +3,7 @@
   "title": "Zhenechek music",
   "description": "Музыка в iDrive 7. Поиск FLAC и MP3, волна, радио, USB и пульт на телефоне по QR-коду. Предварительная версия.",
   "vendor": "custom",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "loggingId": "VRMU",
   "iconGlyph": "ZM",
   "internet": true,
