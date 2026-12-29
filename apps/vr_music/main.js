@@ -8,7 +8,7 @@ async function start(ctx){
     const p=new Player(ctx.dataDir,()=>openMedia(ctx.signals,()=>{}),ctx.spec.version);
     const remote=new Remote(p,ctx.dataDir);
     let selected=read(ctx.dataDir,'network.json',''),notice='',asked=0,closed=false,connecting=false;
-    let mode='catalog',list=[],offset=0,caption='',last='',lastQR='',lastButton='';
+    let queuePlayId,mode='catalog',list=[],offset=0,caption='',last='',lastQR='',lastButton='';
     async function network(cycle){
         if(connecting||closed)return;
         const all=interfaces();
@@ -97,6 +97,7 @@ async function start(ctx){
     }
     async function browse(which,label){
         const rows=p.list(which);
+        queuePlayId=which==='queue'?p.generation:undefined;
         mode=which;caption=label;list=rows.slice();offset=0;
         redraw();await ui.open('LIST');
     }
@@ -123,7 +124,7 @@ async function start(ctx){
     on('BACK',menu);
     for(let i=0;i<8;i++)on('S'+i,()=>{
         const t=list[i+offset];if(!t)return;
-        if(mode==='search'?p.choose('car',batch,t.id):p.action('play',t.id,mode))ui.open('MAIN');else ui.text('CAPTION','Список изменился. Откройте его заново.');
+        if(mode==='search'?p.choose('car',batch,t.id):p.action('play',t.id,mode,null,null,queuePlayId))ui.open('MAIN');else ui.text('CAPTION','Список изменился. Откройте его заново.');
     });
     on('VERS',async()=>{
         ui.text('VERSION','Проверяю…');await p.check(true);ui.text('VERSION',p.checkText||'Проверка в фоне');

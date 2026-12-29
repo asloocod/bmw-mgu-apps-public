@@ -70,14 +70,18 @@ class Remote {
             if(!Number(h['content-length'])||Number(h['content-length'])>require('./sources').MAX)return send(413);
             let title;
             try{title=decodeURIComponent(h['x-name']||'');}catch(e){return send(400);}
-            p.upload(req,title,allowed).then(()=>send(200,p.state(true)),e=>send(409,{error:e.message==='changed'?'Выбор изменился. Отправьте заново.':'Проверьте файл FLAC и свободное место'}));
+            p.upload(req,title,allowed).then(
+                ()=>allowed()?send(200,p.state(true)):send(401),
+                e=>allowed()?send(409,{error:e.message==='changed'?'Выбор изменился. Отправьте заново.':'Проверьте файл FLAC и свободное место',state:p.state(true)}):send(401));
             return;
         }
-        if(!['/pair','/state','/action','/search'].includes(req.url)||+h['content-length']>2048)return send(400);
+        // A mix carries up to 50 favorites and 20 skipped tracks from the phone.
+        const limit=req.url==='/action'?8192:2048;
+        if(!['/pair','/state','/action','/search'].includes(req.url)||+h['content-length']>limit)return send(400);
         let raw='';
         req.setEncoding('utf8');
         req.on('error',()=>send(400));
-        req.on('data',chunk=>{raw+=chunk;if(raw.length>2048)req.destroy();});
+        req.on('data',chunk=>{raw+=chunk;if(Buffer.byteLength(raw)>limit)req.destroy();});
         req.on('end',async()=>{
             try{
                 const body=JSON.parse(raw);
@@ -107,7 +111,7 @@ class Remote {
                                 if(typeof id==='string'&&/^[a-z0-9_-]+$/i.test(id))taste.skips[id]=3;
                             }
                         }
-                        if(!p.action(body.op,body.id,body.mode,+body.rev,taste,body.playId))return send(409,{error:'Очередь изменилась'});
+                        if(!p.action(body.op,body.id,body.mode,+body.rev,taste,body.playId))return send(409,{error:'Очередь изменилась',state:p.state(true)});
                     }
                 }
                 if(allowed())send(200,p.state(body.lib!==p.libraryRev));else send(401);

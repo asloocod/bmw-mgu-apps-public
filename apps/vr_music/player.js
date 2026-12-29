@@ -40,7 +40,7 @@ class Player {
         this.phase='idle';this.position=0;this.total=0;this.error='';this.label='Моя волна';
         this.searches=new Map();this.requests=new Map();this.strict=false;
         for(const t of this.prefs.saved||[]){
-            if(t.kind==='online'&&this.prefs.likes.includes(t.id))this.tracks.push(t);
+            if(t.kind==='online'&&this.prefs.likes.includes(t.id)&&!this.tracks.some(r=>r.id===t.id))this.tracks.push(t);
         }
         this.serial=Promise.resolve();this.generation=0; this.file=null; this.job=null;this.liveFailures=0;
     }
@@ -111,6 +111,8 @@ class Player {
         const result={playId:this.generation,rev:this.rev,lib:this.libraryRev,id:t?t.id:'',phase:this.phase,
             position:this.position,total:this.total,progress:this.percent||0,label:this.label,error:this.error,
             likes:this.prefs.likes,queue:this.queue.map(s=>s.id),version:this.version,update:this.prefs.update||''};
+        result.pendingPause=!!(this.phase==='loading'&&this.job&&this.job.paused);
+        result.activeTrack=t?safe(t):null;
         result.variants=t?copies(t).map(r=>r.sourceId||r.id):[];
         result.formats=t?Array.from(new Set(copies(t).map(s=>s.codec))):[];
         if(full)result.tracks=this.tracks.map(safe);
@@ -169,10 +171,11 @@ class Player {
         const track={id:'p'+crypto.randomBytes(8).toString('hex'),artist:'С телефона',kind:'phone',
             title:title.replace(/[.]flac$/i,'').replace(/[\x00-\x1f]/g,' ').slice(0,96)||'FLAC',
             bytes:Number(stream.headers['content-length']),codec:'FLAC'};
-        const rev=this.rev;
+        // A favorite changes rev, but only playback commands should supersede a transfer.
+        const generation=this.generation;
         try{
             track.file=await this.io.prepare(track,job,()=>{},stream);
-            if(this.closed||!allowed()||rev!==this.rev){this.io.dispose(track.file);throw Error('changed');}
+            if(this.closed||!allowed()||generation!==this.generation||job.interrupted){this.io.dispose(track.file);throw Error('changed');}
             const replaced=this.tracks.filter(s=>s.kind==='phone');
             this.tracks=this.tracks.filter(s=>s.kind!=='phone').concat(track);
             this.libraryRev++;this.play([track],0,'С телефона');
@@ -185,13 +188,17 @@ class Player {
         if(op==='pause'||op==='resume'){
             if(!this.current()||id!==this.current().id||playId!==this.generation)return false;
             const pause=op==='pause';
+            if(this.uploading)this.uploading.interrupted=true;
             if(this.phase==='loading'&&this.job){
                 this.job.paused=pause;this.rev++;return true;
             }
             if(this.phase!=='playing'&&this.phase!=='paused')return false;
             return pause===(this.phase==='paused')||this.action('toggle');
         }
-        if(rev!=null&&rev!==this.rev&&op!=='play'&&op!=='mix')return false;
+        // Stop and a new song invalidate an open queue. Pauses and favorites do not.
+        if(op==='play'&&mode==='queue'){
+            if(playId!=null?playId!==this.generation:rev!=null&&rev!==this.rev)return false;
+        }else if(rev!=null&&rev!==this.rev&&op!=='play'&&op!=='mix')return false;
         if(op==='quality')return this.quality(mode);
         if(op==='like' && t&&t.kind!=='phone'){
             const a=this.prefs.likes, i=a.indexOf(t.id);
@@ -228,6 +235,7 @@ class Player {
         if(op!=='toggle')return false;
         if(this.phase==='loading'){this.stop();return true;}
         if(!this.media||this.phase==='error'||this.phase==='idle')return this.play(this.queue,this.index,this.label);
+        if(this.uploading)this.uploading.interrupted=true;
         const pause=this.phase==='playing';
         if(this.current().kind==='radio'&&pause){this.stop();return true;}
         this.phase=pause?'paused':'playing';this.rev++;this.buttonPending=true;
@@ -298,9 +306,11 @@ class Player {
                 if(manual&&candidate===manual)this.error='Новая версия недоступна. Продолжаю в '+active.codec;
                 this.queue[index]=t=active;
                 const slot=this.tracks.findIndex(r=>r.id===t.id);
-                if(slot!==-1&&t.kind==='online'){
+                // A fallback can come from online search even when the song belongs to USB or the catalog.
+                if(slot!==-1&&this.tracks[slot].kind==='online'&&t.kind==='online'){
                     this.tracks[slot]=t;this.libraryRev++;
-                }else if(slot!==-1&&(this.tracks[slot].bits!==candidate.bits||this.tracks[slot].hz!==candidate.hz)){
+                }else if(slot!==-1&&(t.sourceId||t.id)===this.tracks[slot].id&&
+                        (this.tracks[slot].bits!==candidate.bits||this.tracks[slot].hz!==candidate.hz)){
                     this.tracks[slot].bits=candidate.bits;this.tracks[slot].hz=candidate.hz;this.libraryRev++;
                 }
                 this.total=t.ms||0;accepted=true;break;
@@ -345,7 +355,10 @@ class Player {
             if(elapsed)this.position=+elapsed[1];
             if(total&&+total[1])this.total=+total[1];
             if(/STATE_PLAY"/.test(r[1]))return;
-            if(/STATE_PAUSE/.test(r[1])){this.phase='paused';this.rev++;return;}
+            if(/STATE_PAUSE/.test(r[1])){
+                if(this.uploading)this.uploading.interrupted=true;
+                this.phase='paused';this.rev++;return;
+            }
             if(!/STATE_(?:STOP|END|FINISH|IDLE)/.test(r[1]))return;
             if(this.current().kind==='radio'){
                 if(Date.now()-this.started>20000)this.liveFailures=0;

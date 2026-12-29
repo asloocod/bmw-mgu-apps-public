@@ -66,7 +66,7 @@ function markCurrent(row){
  const active=row.dataset.id===state.id||el('#format').value==='any'&&batch&&(state.variants||[]).includes(row.dataset.id)
  row.classList.toggle('current',!!active)
  row.querySelector('i').textContent=active?'∿':row.querySelector('strong').textContent.slice(0,1)
- const title=active&&selected(state.id)
+ const title=active&&(state.activeTrack||selected(state.id))
  row.querySelector('em').textContent=title?title.codec+(title.bits?' '+title.bits+'/'+(title.hz/1000):''):row.dataset.codec
 }
 const time=n=>Math.floor(n/60000)+':'+String(Math.floor(n/1000)%60).padStart(2,'0')
@@ -131,13 +131,13 @@ function search(){
 el('#q').oninput=search
 el('#format').onchange=search
 el('#label').onclick=()=>{
- const t=selected(state.id),other=t&&(state.formats||[]).find(v=>v!==t.codec)
+ const t=state.activeTrack||selected(state.id),other=t&&(state.formats||[]).find(v=>v!==t.codec)
  if(other)request('quality',t.id,null,other)
 }
 
 function show(s){
  if(s.tracks)tracks=s.tracks
- state=s;const t=selected(s.id)
+ state=s;const t=s.activeTrack||selected(s.id)
  put('status','● BMW · iDrive')
  put('title',t?t.title:'Что включить?');put('artist',t?t.artist:'Выберите музыку ниже')
  const other=t&&(s.formats||[]).find(c=>c!==t.codec)
@@ -145,7 +145,9 @@ function show(s){
  put('label',s.label+(s.phase==='loading'?' · '+s.progress+'%':t?' · '+t.codec+(t.bits?' '+t.bits+'/'+(t.hz/1000):'')+(other?' → '+other:''):''))
  put('pos',time(s.position));put('total',t&&t.kind==='radio'?'Эфир':time(s.total))
  el('progress').value=s.total?Math.min(1,s.position/s.total):0
- el('#toggle').innerHTML=s.phase==='playing'||s.phase==='loading'?pause:play
+ const pausable=s.phase==='playing'||(s.phase==='loading'&&!s.pendingPause)
+ el('#toggle').innerHTML=pausable?pause:play
+ el('#toggle').setAttribute('aria-label',pausable?'Пауза':'Старт')
  el('#like').classList.toggle('liked',s.likes.includes(s.id))
  el('#like').disabled=!t||t.kind==='phone';el('#seed').disabled=!t||t.kind==='radio'
  put('notice',s.error||(s.update?'Доступна версия '+s.update+' · Откройте Store в BMW':''))
@@ -180,12 +182,16 @@ async function request(op,id,file,codec){
    }
    show(data)
    if(op&&data.phase==='loading')setTimeout(()=>request(),260)
-  }else put('notice',data.error||'Проверьте подключение')
+  }else{
+   if(r.status===409&&data.state){seen='';show(data.state)}
+   put('notice',data.error||'Проверьте подключение')
+ }
  }catch(e){put('status','Восстанавливаю связь…')}
  finally{clearTimeout(timer);if(seq===opSeq)busy=false}
 }
 el('#toggle').onclick=()=>{
- const op=state.phase==='playing'||state.phase==='loading'?'pause':state.phase==='paused'?'resume':'toggle'
+ const op=state.phase==='loading'?(state.pendingPause?'resume':'pause'):
+  state.phase==='playing'?'pause':state.phase==='paused'?'resume':'toggle'
  return request(op,state.id)
 }
 for(const op of ['prev','next','like','mix'])el('#'+op).onclick=()=>request(op,op==='like'?state.id:undefined)
